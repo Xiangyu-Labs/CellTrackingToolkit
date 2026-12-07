@@ -200,11 +200,8 @@ class JobManager:
         dataset.segmentation_dir.mkdir(parents=True, exist_ok=True)
         command = [
             sys.executable, "-u", "-m", "celltrack.cli", "segment", str(dataset.path),
-            "--weights", str(settings.weights_path),
+            "--models-dir", str(settings.models_dir),
             "--output-dir", str(dataset.segmentation_dir),
-            "--conf", str(SEGMENTATION_CONFIG["conf"]),
-            "--iou", str(SEGMENTATION_CONFIG["iou"]),
-            "--imgsz", str(SEGMENTATION_CONFIG["imgsz"]),
             "--no-annotated",
         ]
         def update_progress(line: str) -> None:

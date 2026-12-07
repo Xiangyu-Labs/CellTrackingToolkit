@@ -5,6 +5,14 @@ workflow replaces that heading with the version number and release time.
 
 ## Unreleased
 
+- Cells are now segmented with YSR (YOLO-SAM-Refine): a first model proposes
+  cells, SAM redraws each one, and a second model decides on the final cells
+  from both. The model files (about 2.6 GB) are downloaded automatically the
+  next time the application starts. Segmentation takes longer than before,
+  especially on computers without an NVIDIA or Apple GPU. Datasets that were
+  segmented before keep their results; select them and run segmentation
+  again to redo them with YSR.
+
 ## 2.0.19 — 2026-10-29 11:47 (UTC+8)
 
 - The final displacement angle plots can show the number of tracks instead

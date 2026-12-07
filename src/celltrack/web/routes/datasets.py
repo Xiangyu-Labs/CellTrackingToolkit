@@ -48,7 +48,7 @@ def overview() -> dict[str, object]:
     serialized = [serialize_dataset(dataset) for dataset in datasets]
     return {
         "datasets_root": str(settings.datasets_dir),
-        "weights_ready": settings.weights_path.is_file(),
+        "weights_ready": settings.models_ready,
         "parameters": {"segmentation": SEGMENTATION_CONFIG, "tracking": TRACKING_CONFIG},
         "counts": {
             "datasets": len(datasets),

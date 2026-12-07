@@ -123,25 +123,29 @@ class LauncherValidationTests(unittest.TestCase):
             self.assertTrue(datasets.is_dir())
 
     def test_missing_model_message_is_actionable(self):
-        with mock.patch.object(
-            launcher,
-            "DEFAULT_MODEL_PATH",
-            Path("/definitely/missing/yolo11x-seg.pt"),
+        with (
+            mock.patch.dict(os.environ, {}, clear=False),
+            mock.patch.object(
+                launcher,
+                "DEFAULT_MODELS_DIR",
+                Path("/definitely/missing/segmentation"),
+            ),
         ):
+            os.environ.pop("CELLTRACK_MODELS_DIR", None)
             with self.assertRaisesRegex(
                 RuntimeError,
-                "Missing cell segmentation model: "
-                "models/segmentation/yolo11x-seg.pt",
+                "Missing cell segmentation model files in models/segmentation: "
+                "ysr-scout.pt, ysr-referee.pt, sam_vit_h_4b8939.pth",
             ):
                 launcher.validate_model()
 
-    def test_custom_model_path_is_used(self):
+    def test_custom_model_folder_is_used(self):
         with tempfile.TemporaryDirectory() as temporary:
-            model = Path(temporary) / "custom.pt"
-            model.write_bytes(b"custom")
+            for name in launcher.MODEL_FILES:
+                (Path(temporary) / name).write_bytes(b"custom")
             with mock.patch.dict(
                 os.environ,
-                {"CELLTRACK_WEIGHTS_PATH": str(model)},
+                {"CELLTRACK_MODELS_DIR": temporary},
             ):
                 launcher.validate_model()
 

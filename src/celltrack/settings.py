@@ -17,7 +17,13 @@ def _path_from_env(name: str, default: Path) -> Path:
 class Settings:
     datasets_dir: Path
     workspace_dir: Path
-    weights_path: Path
+    models_dir: Path
+
+    @property
+    def models_ready(self) -> bool:
+        from celltrack.ysr import MODEL_FILES
+
+        return all((self.models_dir / name).is_file() for name in MODEL_FILES)
 
     @property
     def results_dir(self) -> Path:
@@ -31,14 +37,11 @@ class Settings:
 settings = Settings(
     datasets_dir=_path_from_env("CELLTRACK_DATASETS_DIR", PROJECT_ROOT / "Datasets"),
     workspace_dir=_path_from_env("CELLTRACK_WORKSPACE_DIR", PROJECT_ROOT / "workspace"),
-    weights_path=_path_from_env(
-        "CELLTRACK_WEIGHTS_PATH",
-        PROJECT_ROOT / "models" / "segmentation" / "yolo11x-seg.pt",
-    ),
+    models_dir=_path_from_env("CELLTRACK_MODELS_DIR", PROJECT_ROOT / "models" / "segmentation"),
 )
 
 IMAGE_SUFFIXES = {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff"}
-SEGMENTATION_CONFIG = {"conf": 0.2, "iou": 0.4, "imgsz": 640}
+SEGMENTATION_CONFIG = {"model": "YSR", "tau": 0.0417, "conf": 0.185, "imgsz": 1024}
 TRACKING_CONFIG = {
     "distance_schedule": [5, 8, 12, 18, 25],
     "max_lookback": 5,

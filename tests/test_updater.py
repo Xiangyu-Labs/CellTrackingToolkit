@@ -36,15 +36,8 @@ class ModelDownloadTests(unittest.TestCase):
                 "size": len(payload),
                 "sha256": digest(payload),
             }
-            with (
-                mock.patch.object(
-                    updater,
-                    "resolve_model_path",
-                    return_value=(destination, False),
-                ),
-                mock.patch.object(updater, "download_file") as download,
-            ):
-                updater.ensure_model(manifest)
+            with mock.patch.object(updater, "download_file") as download:
+                updater.ensure_model_file(manifest, destination)
             download.assert_not_called()
 
     def test_missing_model_is_downloaded_and_atomically_installed(self):
@@ -61,19 +54,12 @@ class ModelDownloadTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(payload)
 
-            with (
-                mock.patch.object(
-                    updater,
-                    "resolve_model_path",
-                    return_value=(destination, False),
-                ),
-                mock.patch.object(
-                    updater,
-                    "download_file",
-                    side_effect=fake_download,
-                ),
+            with mock.patch.object(
+                updater,
+                "download_file",
+                side_effect=fake_download,
             ):
-                updater.ensure_model(manifest)
+                updater.ensure_model_file(manifest, destination)
             self.assertEqual(destination.read_bytes(), payload)
             self.assertFalse(
                 destination.with_name(f".{destination.name}.download").exists()
@@ -98,11 +84,6 @@ class ModelDownloadTests(unittest.TestCase):
             with (
                 mock.patch.object(
                     updater,
-                    "resolve_model_path",
-                    return_value=(destination, False),
-                ),
-                mock.patch.object(
-                    updater,
                     "download_file",
                     side_effect=fake_download,
                 ),
@@ -111,22 +92,73 @@ class ModelDownloadTests(unittest.TestCase):
                     "could not be downloaded",
                 ),
             ):
-                updater.ensure_model(manifest)
+                updater.ensure_model_file(manifest, destination)
             self.assertEqual(destination.read_bytes(), old_payload)
 
-    def test_custom_model_is_never_downloaded(self):
+    def test_every_model_file_is_installed_in_the_models_folder(self):
+        payloads = {"scout.pt": b"scout", "referee.pt": b"referee"}
         with tempfile.TemporaryDirectory() as temporary:
-            destination = Path(temporary) / "custom.pt"
-            destination.write_bytes(b"custom")
+            folder = Path(temporary) / "segmentation"
+            manifest = {
+                "files": [
+                    {
+                        "name": name,
+                        "url": f"https://example.invalid/{name}",
+                        "size": len(payload),
+                        "sha256": digest(payload),
+                    }
+                    for name, payload in payloads.items()
+                ]
+            }
+
+            def fake_download(url: str, path: Path) -> None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(payloads[url.rsplit("/", 1)[1]])
+
             with (
                 mock.patch.object(
                     updater,
-                    "resolve_model_path",
-                    return_value=(destination, True),
+                    "resolve_models_dir",
+                    return_value=(folder, False),
+                ),
+                mock.patch.object(
+                    updater,
+                    "download_file",
+                    side_effect=fake_download,
+                ),
+            ):
+                updater.ensure_models(manifest)
+            for name, payload in payloads.items():
+                self.assertEqual((folder / name).read_bytes(), payload)
+
+    def test_model_file_names_cannot_leave_the_models_folder(self):
+        manifest = {"files": [{"name": "../escape.pt", "url": "x", "size": 1, "sha256": "0"}]}
+        with tempfile.TemporaryDirectory() as temporary:
+            with (
+                mock.patch.object(
+                    updater,
+                    "resolve_models_dir",
+                    return_value=(Path(temporary), False),
+                ),
+                mock.patch.object(updater, "download_file") as download,
+                self.assertRaisesRegex(updater.UpdateError, "Unsafe model file name"),
+            ):
+                updater.ensure_models(manifest)
+            download.assert_not_called()
+
+    def test_custom_model_folder_is_never_downloaded(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            (Path(temporary) / "custom.pt").write_bytes(b"custom")
+            manifest = {"files": [{"name": "custom.pt"}]}
+            with (
+                mock.patch.object(
+                    updater,
+                    "resolve_models_dir",
+                    return_value=(Path(temporary), True),
                 ),
                 mock.patch.object(updater, "download_file") as download,
             ):
-                updater.ensure_model({})
+                updater.ensure_models(manifest)
             download.assert_not_called()
 
 
@@ -275,15 +307,18 @@ class UpdatePolicyTests(unittest.TestCase):
 
 
 class ManifestTests(unittest.TestCase):
-    def test_local_model_manifest_matches_published_weight(self):
+    def test_local_model_manifest_lists_the_ysr_model_files(self):
         manifest = json.loads(
             (ROOT / "model-manifest.json").read_text(encoding="utf-8")
         )
-        model = manifest["model"]
-        self.assertEqual(model["size"], 143999293)
+        files = {item["name"]: item for item in manifest["models"]["files"]}
         self.assertEqual(
-            model["sha256"],
-            "629e9a4196c654af6294f2cd748f637044a131d6754b699fc02f13ebe9dbabd4",
+            set(files),
+            {"ysr-scout.pt", "ysr-referee.pt", "sam_vit_h_4b8939.pth"},
+        )
+        self.assertEqual(
+            files["sam_vit_h_4b8939.pth"]["sha256"],
+            "a7bf3b02f3ebf1267aba913ff637d9a2d5c33d3173bb679e46d9f338c26f262e",
         )
 
 

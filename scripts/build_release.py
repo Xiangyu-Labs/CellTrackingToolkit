@@ -78,7 +78,7 @@ def build(tag: str, repository: str, output_dir: Path) -> tuple[Path, Path]:
             ),
             "sha256": sha256_file(archive),
         },
-        "model": model_manifest["model"],
+        "models": model_manifest["models"],
     }
     manifest_path = output_dir / "update-manifest.json"
     manifest_path.write_text(

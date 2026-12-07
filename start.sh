@@ -125,7 +125,7 @@ if ! "$VENV_PYTHON" -c 'import fastapi, uvicorn, ultralytics, PIL, numpy, scipy,
   fi
 fi
 
-log "[5/6] Checking the segmentation model"
+log "[5/6] Checking the segmentation model (the first download is about 2.6 GB)"
 if ! run_logged "$VENV_PYTHON" "$SCRIPT_DIR/scripts/updater.py" --model-only; then
   fail "The segmentation model could not be downloaded. Check the internet connection and start the application again."
 fi

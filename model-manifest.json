@@ -1,10 +1,26 @@
 {
   "schema_version": 1,
-  "model": {
-    "version": "model-v1",
-    "path": "models/segmentation/yolo11x-seg.pt",
-    "url": "https://github.com/Xiangyu-Labs/CellTrackingToolkit/releases/download/model-v1/yolo11x-seg.pt",
-    "size": 143999293,
-    "sha256": "629e9a4196c654af6294f2cd748f637044a131d6754b699fc02f13ebe9dbabd4"
+  "models": {
+    "version": "ysr-v1",
+    "files": [
+      {
+        "name": "ysr-scout.pt",
+        "url": "https://github.com/Xiangyu-Labs/CellTrackingToolkit/releases/download/model-ysr-v1/ysr-scout.pt",
+        "size": 45213558,
+        "sha256": "89b0a94a8f4c7d57729b4ea34347a69dc3e0dd18575fa348b85407d392f90aef"
+      },
+      {
+        "name": "ysr-referee.pt",
+        "url": "https://github.com/Xiangyu-Labs/CellTrackingToolkit/releases/download/model-ysr-v1/ysr-referee.pt",
+        "size": 124836769,
+        "sha256": "257887d7e5f133df7e670546e46fc84ba0958a0aae69afa54e23030b949978ba"
+      },
+      {
+        "name": "sam_vit_h_4b8939.pth",
+        "url": "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth",
+        "size": 2564550879,
+        "sha256": "a7bf3b02f3ebf1267aba913ff637d9a2d5c33d3173bb679e46d9f338c26f262e"
+      }
+    ]
   }
 }

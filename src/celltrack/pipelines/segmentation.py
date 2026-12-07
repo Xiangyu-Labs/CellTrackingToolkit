@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run YOLO instance-segmentation inference on an image or image directory."""
+"""Segment every cell in an image or image directory with YSR (YOLO-SAM-Refine)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import re
 import sys
 
 
-from celltrack.settings import IMAGE_SUFFIXES, SEGMENTATION_CONFIG, settings
+from celltrack.settings import IMAGE_SUFFIXES, settings
 
 
 def natural_sort_key(path: Path) -> list[object]:
@@ -21,7 +21,7 @@ def natural_sort_key(path: Path) -> list[object]:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Use yolo11x-seg.pt to segment every image in a target folder."
+        description="Segment every image in a target folder with YSR (YOLO-SAM-Refine)."
     )
     parser.add_argument(
         "source",
@@ -29,10 +29,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Input image or directory. Directories are searched recursively.",
     )
     parser.add_argument(
-        "--weights",
+        "--models-dir",
         type=Path,
-        default=settings.weights_path,
-        help=f"Model weights (default: {settings.weights_path}).",
+        default=settings.models_dir,
+        help=f"Folder with the YSR model files (default: {settings.models_dir}).",
     )
     parser.add_argument(
         "--output-dir",
@@ -40,9 +40,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         required=True,
         help="Output directory.",
     )
-    parser.add_argument("--conf", type=float, default=SEGMENTATION_CONFIG["conf"], help="Confidence threshold.")
-    parser.add_argument("--iou", type=float, default=SEGMENTATION_CONFIG["iou"], help="NMS IoU threshold.")
-    parser.add_argument("--imgsz", type=int, default=SEGMENTATION_CONFIG["imgsz"], help="Inference image size.")
     parser.add_argument(
         "--device",
         default=None,
@@ -79,77 +76,68 @@ def find_images(source: Path) -> tuple[list[Path], Path]:
     return images, source
 
 
-def validate_threshold(name: str, value: float) -> None:
-    if not 0.0 <= value <= 1.0:
-        raise ValueError(f"{name} must be between 0 and 1, got {value}")
+def _annotate(path: Path, lines: list[str], destination: Path) -> None:
+    import cv2
+    import numpy as np
+
+    from celltrack.ysr import load_grey
+
+    grey = load_grey(path)
+    height, width = grey.shape
+    image = cv2.cvtColor(grey, cv2.COLOR_GRAY2BGR)
+    outlines = []
+    for line in lines:
+        xy = np.asarray(line.split()[1:], dtype=np.float64).reshape(-1, 2) * (width, height)
+        outlines.append(np.round(xy).astype(np.int32))
+    cv2.polylines(image, outlines, True, (0, 220, 0), 2)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    ok, encoded = cv2.imencode(destination.suffix or ".png", image)
+    if ok:
+        destination.write_bytes(encoded.tobytes())
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    validate_threshold("conf", args.conf)
-    validate_threshold("iou", args.iou)
-
-    weights = args.weights.expanduser().resolve()
-    if not weights.is_file():
-        raise FileNotFoundError(f"Weights file does not exist: {weights}")
-
+    models_dir = args.models_dir.expanduser().resolve()
     images, source_root = find_images(args.source)
     output_dir = args.output_dir.expanduser().resolve()
     annotated_dir = output_dir / "images"
     labels_dir = output_dir / "labels"
 
     try:
-        from ultralytics import YOLO
-    except ImportError:
-        print(
-            "Missing dependency 'ultralytics'. Install it with: "
-            "python3 -m pip install ultralytics",
-            file=sys.stderr,
-        )
+        from celltrack.ysr import YSRSegmenter, polygon_lines
+    except ImportError as exc:
+        print(f"Missing dependency: {exc}. Start the application again to install it.", file=sys.stderr)
         return 2
 
-    print(f"Weights: {weights}")
+    segmenter = YSRSegmenter(models_dir, device=args.device)
+    print(f"Model:   YSR ({models_dir})")
+    print(f"Device:  {segmenter.device}")
     print(f"Images:  {len(images)}")
     print(f"Output:  {output_dir}")
-    print(f"conf={args.conf}, iou={args.iou}, imgsz={args.imgsz}")
-
-    model = YOLO(str(weights))
-    predict_kwargs = {
-        "conf": args.conf,
-        "iou": args.iou,
-        "imgsz": args.imgsz,
-        "verbose": False,
-    }
-    if args.device is not None:
-        predict_kwargs["device"] = args.device
 
     total_instances = 0
     processed = 0
-    # Submit one frame at a time so each label is written immediately and the
-    # web UI can report real per-image progress without a large initial batch.
+    # One frame at a time, so each label is written immediately and the web UI
+    # can report real per-image progress.
     for image_path in images:
-        result = model.predict(source=str(image_path), **predict_kwargs)[0]
+        cells = segmenter.segment(image_path)
+        lines = polygon_lines(cells)
         relative_path = image_path.relative_to(source_root)
-        annotated_path = annotated_dir / relative_path
         label_path = (labels_dir / relative_path).with_suffix(".txt")
         label_path.parent.mkdir(parents=True, exist_ok=True)
-
+        label_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
         if not args.no_annotated:
-            annotated_path.parent.mkdir(parents=True, exist_ok=True)
-            result.save(filename=str(annotated_path))
-        # Create an empty label file as well, so every input frame has a match.
-        label_path.touch()
-        result.save_txt(str(label_path), save_conf=False)
+            _annotate(image_path, lines, annotated_dir / relative_path)
 
-        instances = len(result.boxes) if result.boxes is not None else 0
-        total_instances += instances
+        total_instances += len(lines)
         processed += 1
-        print(f"[{processed}/{len(images)}] {relative_path}: {instances} instances")
+        print(f"[{processed}/{len(images)}] {relative_path}: {len(lines)} instances", flush=True)
 
     print(f"Done: {processed} images, {total_instances} instances")
     if not args.no_annotated:
         print(f"Annotated images: {annotated_dir}")
-    print(f"YOLO labels:      {labels_dir}")
+    print(f"Labels:           {labels_dir}")
     return 0
 
 

@@ -190,7 +190,7 @@ try {
         }
     }
 
-    Write-Stage "[5/6] Checking the segmentation model"
+    Write-Stage "[5/6] Checking the segmentation model (the first download is about 2.6 GB)"
     try {
         Invoke-Logged $VenvPython (Join-Path $ProjectRoot "scripts\updater.py") --model-only
     }

@@ -24,9 +24,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATASETS_DIR = PROJECT_ROOT / "Datasets"
 LOG_DIR = PROJECT_ROOT / "workspace" / "logs"
 LOG_PATH = LOG_DIR / "launcher.log"
-DEFAULT_MODEL_PATH = (
-    PROJECT_ROOT / "models" / "segmentation" / "yolo11x-seg.pt"
-)
+DEFAULT_MODELS_DIR = PROJECT_ROOT / "models" / "segmentation"
+MODEL_FILES = ("ysr-scout.pt", "ysr-referee.pt", "sam_vit_h_4b8939.pth")
 HOST = "127.0.0.1"
 PORTS = range(8000, 8011)
 HEALTH_RESPONSE = {
@@ -123,22 +122,27 @@ def stop_process(process: subprocess.Popen[str]) -> None:
             LOGGER.error("Server process did not exit after terminate and kill")
 
 
-def model_path() -> Path:
-    configured = os.environ.get("CELLTRACK_WEIGHTS_PATH")
+def models_dir() -> Path:
+    configured = os.environ.get("CELLTRACK_MODELS_DIR")
     if configured:
         return Path(configured).expanduser().resolve()
-    return DEFAULT_MODEL_PATH
+    return DEFAULT_MODELS_DIR
 
 
 def validate_model() -> None:
-    path = model_path()
-    if not path.is_file():
-        if os.environ.get("CELLTRACK_WEIGHTS_PATH"):
-            raise RuntimeError(f"Missing custom cell segmentation model: {path}")
+    folder = models_dir()
+    missing = [name for name in MODEL_FILES if not (folder / name).is_file()]
+    if missing:
+        if os.environ.get("CELLTRACK_MODELS_DIR"):
+            raise RuntimeError(
+                f"Missing files in the custom segmentation model folder {folder}: "
+                + ", ".join(missing)
+            )
         raise RuntimeError(
-            "Missing cell segmentation model: models/segmentation/yolo11x-seg.pt\n"
-            "Place the model supplied by the laboratory at the path above and "
-            "restart the application."
+            "Missing cell segmentation model files in models/segmentation: "
+            + ", ".join(missing)
+            + "\nConnect to the internet and start the application again to "
+            "download them."
         )
 
 
@@ -148,6 +152,7 @@ def self_check() -> int:
     import numpy  # noqa: F401
     import PIL  # noqa: F401
     import scipy  # noqa: F401
+    import segment_anything  # noqa: F401
     import ultralytics  # noqa: F401
     import uvicorn  # noqa: F401
     import celltrack  # noqa: F401

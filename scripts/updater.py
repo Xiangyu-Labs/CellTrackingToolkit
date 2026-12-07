@@ -27,9 +27,7 @@ DEFAULT_MANIFEST_URL = (
     "releases/latest/download/update-manifest.json"
 )
 PUBLIC_GIT_URL = "https://github.com/Xiangyu-Labs/CellTrackingToolkit.git"
-DEFAULT_MODEL_PATH = (
-    PROJECT_ROOT / "models" / "segmentation" / "yolo11x-seg.pt"
-)
+DEFAULT_MODELS_DIR = PROJECT_ROOT / "models" / "segmentation"
 UPDATE_EXIT_CODE = 10
 SCHEMA_VERSION = 1
 PROTECTED_TOP_LEVEL = {
@@ -113,23 +111,19 @@ def validate_download(path: Path, *, size: int, sha256: str) -> None:
         )
 
 
-def resolve_model_path() -> tuple[Path, bool]:
-    custom = os.environ.get("CELLTRACK_WEIGHTS_PATH")
+def resolve_models_dir() -> tuple[Path, bool]:
+    custom = os.environ.get("CELLTRACK_MODELS_DIR")
     if custom:
         return Path(custom).expanduser().resolve(), True
-    return DEFAULT_MODEL_PATH, False
+    return DEFAULT_MODELS_DIR, False
 
 
-def ensure_model(model: dict[str, Any]) -> None:
-    model_path, is_custom = resolve_model_path()
-    if is_custom:
-        if not model_path.is_file():
-            raise UpdateError(
-                f"Custom segmentation model does not exist: {model_path}"
-            )
-        print(f"Using custom segmentation model: {model_path}")
-        return
+def _size_text(size: int) -> str:
+    return f"{size / 2**30:.1f} GiB" if size >= 2**30 else f"{size / 2**20:.0f} MiB"
 
+
+def ensure_model_file(model: dict[str, Any], model_path: Path) -> None:
+    """Download one model file unless a verified copy is already in place."""
     try:
         expected_size = int(model["size"])
         expected_hash = str(model["sha256"])
@@ -144,26 +138,51 @@ def ensure_model(model: dict[str, Any]) -> None:
                 size=expected_size,
                 sha256=expected_hash,
             )
-            print("Segmentation model is ready.")
             return
         except (OSError, UpdateError):
-            print("The existing segmentation model failed verification; downloading it again.")
+            print(f"{model_path.name} failed verification; downloading it again.")
 
     temporary = model_path.with_name(f".{model_path.name}.download")
     try:
         temporary.unlink(missing_ok=True)
-        print("Downloading the segmentation model (about 137 MiB)...")
+        print(f"Downloading {model_path.name} ({_size_text(expected_size)})...")
         download_file(download_url, temporary)
         validate_download(temporary, size=expected_size, sha256=expected_hash)
         model_path.parent.mkdir(parents=True, exist_ok=True)
         os.replace(temporary, model_path)
-        print("Segmentation model download completed.")
+        print(f"{model_path.name} download completed.")
     except (HTTPError, URLError, TimeoutError, OSError, UpdateError) as exc:
         temporary.unlink(missing_ok=True)
         raise UpdateError(
             "The segmentation model could not be downloaded. Check the internet "
             "connection and start the application again."
         ) from exc
+
+
+def ensure_models(models: dict[str, Any]) -> None:
+    """Make sure every file of the segmentation model is present and verified."""
+    files = models.get("files") if isinstance(models, dict) else None
+    models_dir, is_custom = resolve_models_dir()
+    if is_custom:
+        names = [str(item.get("name")) for item in files or [] if isinstance(item, dict)]
+        missing = [name for name in names if not (models_dir / name).is_file()]
+        if not models_dir.is_dir() or missing:
+            raise UpdateError(
+                f"Custom segmentation model folder is incomplete: {models_dir}"
+                + (f" (missing {', '.join(missing)})" if missing else "")
+            )
+        print(f"Using custom segmentation model folder: {models_dir}")
+        return
+    if not isinstance(files, list) or not files:
+        raise UpdateError("The model manifest is incomplete.")
+    for item in files:
+        if not isinstance(item, dict) or not item.get("name"):
+            raise UpdateError("The model manifest is incomplete.")
+        name = PurePosixPath(str(item["name"]))
+        if name.is_absolute() or len(name.parts) != 1:
+            raise UpdateError(f"Unsafe model file name: {item['name']}")
+        ensure_model_file(item, models_dir / name.name)
+    print("Segmentation model is ready.")
 
 
 def run_git(*arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -347,13 +366,13 @@ def check_application_update(manifest: dict[str, Any] | None) -> bool:
 
 
 def model_manifest(remote: dict[str, Any] | None) -> dict[str, Any]:
-    if remote is not None and isinstance(remote.get("model"), dict):
-        return remote["model"]
+    if remote is not None and isinstance(remote.get("models"), dict):
+        return remote["models"]
     local = load_json_file(LOCAL_MODEL_MANIFEST)
-    model = local.get("model")
-    if not isinstance(model, dict):
-        raise UpdateError("model-manifest.json does not define a model.")
-    return model
+    models = local.get("models")
+    if not isinstance(models, dict):
+        raise UpdateError("model-manifest.json does not define the models.")
+    return models
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -373,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.model_only and check_application_update(remote):
         return UPDATE_EXIT_CODE
     try:
-        ensure_model(model_manifest(remote))
+        ensure_models(model_manifest(remote))
     except UpdateError as exc:
         print(exc)
         return 1

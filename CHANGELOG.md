@@ -5,6 +5,8 @@ workflow replaces that heading with the version number and release time.
 
 ## Unreleased
 
+## 2.0.20 — 2026-12-07 19:18 (UTC+8)
+
 - Cells are now segmented with YSR (YOLO-SAM-Refine): a first model proposes
   cells, SAM redraws each one, and a second model decides on the final cells
   from both. The model files (about 2.6 GB) are downloaded automatically the
